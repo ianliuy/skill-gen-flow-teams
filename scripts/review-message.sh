@@ -106,46 +106,43 @@ chmod 600 "$PROMPT_FILE"
 echo "$REVIEW_PROMPT" > "$PROMPT_FILE"
 trap 'rm -f "$PROMPT_FILE"' EXIT
 
-# Per-backend timeout: smart budget allocation based on available backends.
-# Single backend → full timeout. Both backends → split equally.
-if [[ "$HAS_COPILOT" == "true" && "$HAS_CODEX" == "true" ]]; then
-    PER_BACKEND_TIMEOUT=$((CODEX_TIMEOUT / 2))
-    [[ $PER_BACKEND_TIMEOUT -lt 60 ]] && PER_BACKEND_TIMEOUT=60
-else
-    PER_BACKEND_TIMEOUT=$CODEX_TIMEOUT
-fi
+# Timeout budget: copilot gets the full budget (preferred backend).
+# If copilot fails quickly, codex gets the remaining time.
+# Tracked via SECONDS built-in (auto-incrementing).
+BUDGET_START=$SECONDS
 
-# Run a single backend with timeout. Returns 0 on success, 1 on failure/timeout.
+# Run a single backend with timeout. Args: backend_name timeout_seconds
 run_single_backend() {
     local backend="$1"
+    local backend_timeout="$2"
     local out_file
     out_file=$(mktemp /tmp/genflow-review-out-XXXXXX.txt)
     chmod 600 "$out_file"
 
     if [[ "$backend" == "copilot" ]]; then
-        echo "review-message: trying copilot CLI (model=$CODEX_MODEL, timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
+        echo "review-message: trying copilot CLI (model=$CODEX_MODEL, timeout=${backend_timeout}s)..." >&2
         if command -v timeout &>/dev/null; then
-            timeout "$PER_BACKEND_TIMEOUT" copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null
+            timeout "$backend_timeout" copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null
         else
             copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null &
             local pid=$!
             local elapsed=0
             while kill -0 "$pid" 2>/dev/null; do
-                [[ $elapsed -ge $PER_BACKEND_TIMEOUT ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
+                [[ $elapsed -ge $backend_timeout ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
                 sleep 1; elapsed=$((elapsed + 1))
             done
             wait "$pid" || { rm -f "$out_file"; return 1; }
         fi
     else
-        echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT}, timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
+        echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT}, timeout=${backend_timeout}s)..." >&2
         if command -v timeout &>/dev/null; then
-            timeout "$PER_BACKEND_TIMEOUT" codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null
+            timeout "$backend_timeout" codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null
         else
             codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null &
             local pid=$!
             local elapsed=0
             while kill -0 "$pid" 2>/dev/null; do
-                [[ $elapsed -ge $PER_BACKEND_TIMEOUT ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
+                [[ $elapsed -ge $backend_timeout ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
                 sleep 1; elapsed=$((elapsed + 1))
             done
             wait "$pid" || { rm -f "$out_file"; return 1; }
@@ -162,19 +159,26 @@ run_single_backend() {
     return 1
 }
 
-# Execute review: copilot → codex fallback, each with its own timeout
+# Execute review: copilot gets full budget, codex gets remaining time
 RESULT=""
-echo "review-message: running review (per-backend timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
+echo "review-message: running review (total budget=${CODEX_TIMEOUT}s)..." >&2
 
 if [[ "$HAS_COPILOT" == "true" ]]; then
-    RESULT=$(run_single_backend "copilot") && true || {
-        echo "review-message: copilot failed or timed out, trying codex fallback..." >&2
+    RESULT=$(run_single_backend "copilot" "$CODEX_TIMEOUT") && true || {
+        echo "review-message: copilot failed, trying codex fallback..." >&2
         RESULT=""
     }
 fi
 
 if [[ -z "$RESULT" && "$HAS_CODEX" == "true" ]]; then
-    RESULT=$(run_single_backend "codex") || {
+    ELAPSED=$(( SECONDS - BUDGET_START ))
+    REMAINING=$(( CODEX_TIMEOUT - ELAPSED ))
+    if [[ $REMAINING -le 0 ]]; then
+        echo "Error: No time remaining for codex fallback (${ELAPSED}s elapsed). Review gate is fail-closed." >&2
+        exit 3
+    fi
+    echo "review-message: ${REMAINING}s remaining for codex fallback..." >&2
+    RESULT=$(run_single_backend "codex" "$REMAINING") || {
         echo "Error: Both copilot and codex failed. Review gate is fail-closed." >&2
         exit 3
     }
