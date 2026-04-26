@@ -1,6 +1,6 @@
 {
   "name": "genflow-teams",
-  "description": "Lightweight Teams message skill: draft with context → fail-closed Codex review → send to self via Teams MCP. v1 is self-send only.",
+  "description": "Lightweight Teams message skill: draft with context → fail-closed AI review (Copilot CLI / Codex) → send to self via Teams MCP. v1 is self-send only.",
   "version": "0.1.0",
   "author": {
     "name": "yiyangliu"
@@ -10,7 +10,8 @@
   "keywords": [
     "teams",
     "messaging",
-    "codex-review",
+    "ai-review",
+    "copilot-cli",
     "audit-trail",
     "self-send",
     "teams-mcp"

@@ -104,12 +104,16 @@ PROMPT_FILE=$(mktemp /tmp/genflow-review-prompt-XXXXXX.txt) || {
 }
 chmod 600 "$PROMPT_FILE"
 echo "$REVIEW_PROMPT" > "$PROMPT_FILE"
-trap 'rm -f "$PROMPT_FILE" /tmp/genflow-review-out-*.txt' EXIT
+trap 'rm -f "$PROMPT_FILE"' EXIT
 
-# Per-backend timeout: give each backend its own timeout budget.
-# If copilot hangs and times out, codex still gets a chance.
-PER_BACKEND_TIMEOUT=$((CODEX_TIMEOUT / 2))
-[[ $PER_BACKEND_TIMEOUT -lt 60 ]] && PER_BACKEND_TIMEOUT=60
+# Per-backend timeout: smart budget allocation based on available backends.
+# Single backend → full timeout. Both backends → split equally.
+if [[ "$HAS_COPILOT" == "true" && "$HAS_CODEX" == "true" ]]; then
+    PER_BACKEND_TIMEOUT=$((CODEX_TIMEOUT / 2))
+    [[ $PER_BACKEND_TIMEOUT -lt 60 ]] && PER_BACKEND_TIMEOUT=60
+else
+    PER_BACKEND_TIMEOUT=$CODEX_TIMEOUT
+fi
 
 # Run a single backend with timeout. Returns 0 on success, 1 on failure/timeout.
 run_single_backend() {
