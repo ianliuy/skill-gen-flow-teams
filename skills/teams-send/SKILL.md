@@ -1,6 +1,6 @@
 ---
 name: teams-send
-description: Draft a Teams message from context, review with Codex (fail-closed), then send to self via Teams MCP SendMessageToSelf. Outputs recipient, message (HTML), and reason.
+description: Draft a Teams message from context, AI review (Copilot CLI / Codex, fail-closed), then send to self via Teams MCP SendMessageToSelf. Outputs recipient, message (HTML), and reason.
 argument-hint: "<context: who to message and what to say>"
 allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), mcp__microsoft-teams__SendMessageToSelf, mcp__microsoft-teams__SendMessageToChat, mcp__microsoft-teams__CreateChat, mcp__microsoft-teams__ListChats"
 ---
@@ -37,7 +37,7 @@ flowchart TD
     AUDIT_SENT --> REPORT_OK[Report: ✅ Sent to self]
     REPORT_OK --> END_OK([END - Sent])
     PARSE -->|REVISION_NEEDED| RETRY{Retry count < 2?}
-    RETRY -->|Yes| FIX[Apply Codex suggestions<br/>Update draft]
+    RETRY -->|Yes| FIX[Apply review suggestions<br/>Update draft]
     FIX --> REVIEW
     RETRY -->|No| AUDIT_FAIL[Write audit: status=revision_exhausted]
     AUDIT_FAIL --> REPORT_FAIL[Report: max revisions reached]
@@ -83,7 +83,7 @@ normal
 - Keep messages concise — Teams is chat, not email
 - Escape `<` and `>` in non-HTML content to prevent injection
 
-## Step 2: REVIEW (Fail-Closed Codex Gate)
+## Step 2: REVIEW (Fail-Closed AI Gate)
 
 Run the review script:
 
@@ -107,10 +107,10 @@ The script outputs exactly one of three tokens on the first line:
 
 | Situation | Behavior |
 |-----------|----------|
-| Codex CLI not installed | Script exits non-zero → STOP, report error |
-| Codex times out | Script exits non-zero → STOP, report error |
-| Codex returns empty output | Script exits non-zero → STOP, report error |
-| Codex returns unparseable output | Script exits non-zero → STOP, report error |
+| Neither Copilot CLI nor Codex installed | Script exits non-zero → STOP, report error |
+| Review backend times out | Script exits non-zero → STOP, report error (each backend gets its own timeout) |
+| Review returns empty output | Script exits non-zero → STOP, report error |
+| Review returns unparseable output | Script exits non-zero → STOP, report error |
 | Script itself fails | STOP, report error |
 
 **There is NO auto-approve path. If review fails for any reason, the message is NOT sent.**

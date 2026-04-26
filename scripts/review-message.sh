@@ -97,74 +97,88 @@ Respond with EXACTLY one of these three formats (first line must start with the 
 - REVISION_NEEDED: <specific suggestions for improvement>
 - REJECT: <reason why this message should not be sent>"
 
-# Write prompt to temp file to avoid shell quoting issues (fixes P3)
-PROMPT_FILE="/tmp/genflow-review-prompt-$$.txt"
+# Write prompt to secure temp file (mktemp for unpredictable name + restrictive perms)
+PROMPT_FILE=$(mktemp /tmp/genflow-review-prompt-XXXXXX.txt) || {
+    echo "Error: Failed to create temp file for review prompt." >&2
+    exit 3
+}
+chmod 600 "$PROMPT_FILE"
 echo "$REVIEW_PROMPT" > "$PROMPT_FILE"
-trap 'rm -f "$PROMPT_FILE" /tmp/genflow-review-$$.out' EXIT
+trap 'rm -f "$PROMPT_FILE" /tmp/genflow-review-out-*.txt' EXIT
 
-# Run review with copilot → codex fallback (fixes P2)
-# If copilot is present but fails at runtime, fall back to codex before giving up.
-run_review_with_fallback() {
-    local result=""
-    if [[ "$HAS_COPILOT" == "true" ]]; then
-        echo "review-message: trying copilot CLI (model=$CODEX_MODEL)..." >&2
-        result=$(copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s 2>/dev/null) && {
-            echo "$result"
-            return 0
-        }
-        echo "review-message: copilot failed, trying codex fallback..." >&2
+# Per-backend timeout: give each backend its own timeout budget.
+# If copilot hangs and times out, codex still gets a chance.
+PER_BACKEND_TIMEOUT=$((CODEX_TIMEOUT / 2))
+[[ $PER_BACKEND_TIMEOUT -lt 60 ]] && PER_BACKEND_TIMEOUT=60
+
+# Run a single backend with timeout. Returns 0 on success, 1 on failure/timeout.
+run_single_backend() {
+    local backend="$1"
+    local out_file
+    out_file=$(mktemp /tmp/genflow-review-out-XXXXXX.txt)
+    chmod 600 "$out_file"
+
+    if [[ "$backend" == "copilot" ]]; then
+        echo "review-message: trying copilot CLI (model=$CODEX_MODEL, timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
+        if command -v timeout &>/dev/null; then
+            timeout "$PER_BACKEND_TIMEOUT" copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null
+        else
+            copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null &
+            local pid=$!
+            local elapsed=0
+            while kill -0 "$pid" 2>/dev/null; do
+                [[ $elapsed -ge $PER_BACKEND_TIMEOUT ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
+                sleep 1; elapsed=$((elapsed + 1))
+            done
+            wait "$pid" || { rm -f "$out_file"; return 1; }
+        fi
+    else
+        echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT}, timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
+        if command -v timeout &>/dev/null; then
+            timeout "$PER_BACKEND_TIMEOUT" codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null
+        else
+            codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null &
+            local pid=$!
+            local elapsed=0
+            while kill -0 "$pid" 2>/dev/null; do
+                [[ $elapsed -ge $PER_BACKEND_TIMEOUT ]] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$out_file"; return 1; }
+                sleep 1; elapsed=$((elapsed + 1))
+            done
+            wait "$pid" || { rm -f "$out_file"; return 1; }
+        fi
     fi
-    if [[ "$HAS_CODEX" == "true" ]]; then
-        echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT})..." >&2
-        result=$(codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" 2>/dev/null) && {
-            echo "$result"
-            return 0
-        }
+
+    local exit_code=$?
+    if [[ $exit_code -eq 0 && -s "$out_file" ]]; then
+        cat "$out_file"
+        rm -f "$out_file"
+        return 0
     fi
+    rm -f "$out_file"
     return 1
 }
 
-# Execute with timeout
+# Execute review: copilot → codex fallback, each with its own timeout
 RESULT=""
-echo "review-message: running review (timeout=${CODEX_TIMEOUT}s)..." >&2
+echo "review-message: running review (per-backend timeout=${PER_BACKEND_TIMEOUT}s)..." >&2
 
-if command -v timeout &>/dev/null; then
-    RESULT=$(timeout "$CODEX_TIMEOUT" bash -c "
-        HAS_COPILOT='$HAS_COPILOT'
-        HAS_CODEX='$HAS_CODEX'
-        CODEX_MODEL='$CODEX_MODEL'
-        CODEX_EFFORT='$CODEX_EFFORT'
-        PROMPT_FILE='$PROMPT_FILE'
-        $(declare -f run_review_with_fallback)
-        run_review_with_fallback
-    ") || {
-        EXIT_CODE=$?
-        if [[ $EXIT_CODE -eq 124 ]]; then
-            echo "Error: Review timed out after ${CODEX_TIMEOUT}s. Review gate is fail-closed." >&2
-            exit 3
-        fi
-        echo "Error: Review failed (exit code $EXIT_CODE). Review gate is fail-closed." >&2
+if [[ "$HAS_COPILOT" == "true" ]]; then
+    RESULT=$(run_single_backend "copilot") && true || {
+        echo "review-message: copilot failed or timed out, trying codex fallback..." >&2
+        RESULT=""
+    }
+fi
+
+if [[ -z "$RESULT" && "$HAS_CODEX" == "true" ]]; then
+    RESULT=$(run_single_backend "codex") || {
+        echo "Error: Both copilot and codex failed. Review gate is fail-closed." >&2
         exit 3
     }
-else
-    # No GNU timeout — portable fallback
-    run_review_with_fallback > /tmp/genflow-review-$$.out &
-    REVIEW_PID=$!
-    SECONDS=0
-    while kill -0 "$REVIEW_PID" 2>/dev/null; do
-        if [[ $SECONDS -ge $CODEX_TIMEOUT ]]; then
-            kill "$REVIEW_PID" 2>/dev/null || true
-            wait "$REVIEW_PID" 2>/dev/null || true
-            echo "Error: Review timed out after ${CODEX_TIMEOUT}s (portable). Review gate is fail-closed." >&2
-            exit 3
-        fi
-        sleep 1
-    done
-    wait "$REVIEW_PID" || {
-        echo "Error: Review failed (exit code $?). Review gate is fail-closed." >&2
-        exit 3
-    }
-    RESULT=$(cat /tmp/genflow-review-$$.out)
+fi
+
+if [[ -z "$RESULT" ]]; then
+    echo "Error: Review produced no output. Review gate is fail-closed." >&2
+    exit 3
 fi
 
 # Validate output is non-empty
