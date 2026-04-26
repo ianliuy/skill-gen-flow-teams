@@ -14,7 +14,7 @@ v1 is **self-send only**. The user reviews the message in their Teams and manual
 ## Prerequisites
 
 - **Teams MCP** must be configured and authenticated (provides `SendMessageToSelf` tool)
-- **Codex CLI** must be installed (`codex exec` is required — review is fail-closed, no fallback)
+- **Copilot CLI** or **Codex CLI** — at least one must be installed for the review gate (Copilot CLI preferred, Codex as fallback)
 
 ## Flow
 

@@ -11,7 +11,7 @@ Read and execute below with ultrathink.
 ## Prerequisites
 
 1. **Teams MCP** must be available — verify `SendMessageToSelf` tool exists. If not: report "Teams MCP not configured" and STOP.
-2. **Codex CLI** must be installed — the review gate is fail-closed, there is no fallback.
+2. **Copilot CLI** or **Codex CLI** must be installed — review gate uses Copilot CLI (`copilot -p -s`) if available, falls back to Codex CLI (`codex exec`). If neither found, STOP.
 
 ## Flow
 

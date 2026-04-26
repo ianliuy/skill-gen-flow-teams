@@ -46,12 +46,12 @@ echo "--- Codex Availability (fail-closed) ---"
 TMPFILE="/tmp/genflow-test-draft-$$.md"
 echo "<p>Test message</p>" > "$TMPFILE"
 
-# Test: codex not found → exit 2
+# Test: neither copilot nor codex found → exit 2
 OUTPUT=$(PATH="/usr/bin:/bin" bash "$REVIEW_SCRIPT" --recipient "Test" --message-file "$TMPFILE" 2>&1) && {
-    fail "missing codex should exit non-zero (fail-closed)"
+    fail "missing both CLIs should exit non-zero (fail-closed)"
 } || {
     EXIT_CODE=$?
-    [[ $EXIT_CODE -eq 2 ]] && pass "missing codex → exit 2 (fail-closed)" || fail "expected exit 2, got $EXIT_CODE"
+    [[ $EXIT_CODE -eq 2 ]] && pass "missing both CLIs → exit 2 (fail-closed)" || fail "expected exit 2, got $EXIT_CODE"
 }
 
 # --- Output parsing tests (simulated) ---

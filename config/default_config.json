@@ -1,6 +1,6 @@
 {
   "default_tone": "casual-professional",
-  "codex_model": "gpt-5.4",
+  "codex_model": "gpt-5.5",
   "codex_effort": "high",
   "codex_timeout": 300,
   "max_revision_retries": 2

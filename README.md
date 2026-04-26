@@ -43,11 +43,12 @@ Auth uses your Microsoft tenant identity automatically.
 
 Source: [AccountUX AI Tools (eng.ms)](https://eng.ms/docs/microsoft-security/identity/auth/decentralized-identities/decentralized-identity-services/authentication-experiences-wiki/authx/alc-ad-msa-accountux/accountux-ai-tools)
 
-### 2. Codex CLI (required)
+### 2. Copilot CLI or Codex CLI (at least one required)
 
-The review gate is **fail-closed** — Codex must be installed and working. If Codex is unavailable, the skill will NOT send the message.
+The review gate uses **Copilot CLI** (`copilot -p -s`) if available, falls back to **Codex CLI** (`codex exec`). If neither is found, the skill will NOT send the message.
 
-Install: `npm install -g @openai/codex`
+- Copilot CLI: comes with GitHub Copilot (preferred — same tool that runs this plugin)
+- Codex CLI fallback: `npm install -g @openai/codex`
 
 ## Structure
 
