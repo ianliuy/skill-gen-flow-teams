@@ -69,7 +69,9 @@ DRAFT → REVIEW → SEND
 
 ## 技术方案
 
-### 作为 Claude Code Plugin
+### 作为 Plugin（Copilot CLI + Claude Code 通用）
+
+Plugin = 可安装的包，Skill = 包里的能力。这个 plugin 只有 1 个 skill（`teams-send`）。
 
 ```
 skill-gen-flow-teams/
@@ -79,12 +81,11 @@ skill-gen-flow-teams/
 │   └── teams-send/
 │       └── SKILL.md         # 核心 skill 定义（flow diagram）
 ├── commands/
-│   └── send.md              # /teams:send 命令入口
+│   └── send.md              # /genflow-teams:send 命令入口
 ├── scripts/
-│   ├── send-message.sh      # 发送脚本（包装 teams_draft.py）
-│   └── review-message.sh    # Codex review 脚本（调用 ask-codex）
+│   └── review-message.sh    # Codex review 脚本
 ├── config/
-│   ├── known-recipients.json # 已知收件人 + chat_id 映射
+│   ├── known-recipients.json # 已知收件人元数据（可选）
 │   └── default_config.json   # 默认配置
 ├── .genflow/
 │   └── teams/
@@ -92,27 +93,45 @@ skill-gen-flow-teams/
 └── README.md
 ```
 
+### 发送机制：Teams MCP（不是 teams_draft.py）
+
+使用 Teams MCP server（HTTP 类型），通过正式的 Microsoft 租户认证发送消息。不需要从 Chrome 提取 token、不需要每小时刷新、不需要 hacky 脚本。
+
+Teams MCP 配置（加到 `~/.copilot/mcp-config.json` 或 `.vscode/mcp.json`）：
+
+```json
+{
+  "microsoft-teams": {
+    "url": "https://agent365.svc.cloud.microsoft/agents/tenants/72f988bf-86f1-41af-91ab-2d7cd011db47/servers/mcp_TeamsServer",
+    "type": "http"
+  }
+}
+```
+
+Teams MCP 能力（from eng.ms docs）：
+- 列出聊天、创建 1:1/群聊
+- 发送消息（1:1、群聊、频道）
+- 列出频道、创建频道帖子、回复线程
+- 列出团队、获取团队详情
+
+AI 直接调用 Teams MCP 工具发消息，不需要包装脚本。
+
 ### 依赖
 
-- `teams_draft.py` — 已有的 Teams 发送脚本（路径可配置）
-- `codex` CLI — Codex review（通过 humanize 的 ask-codex 脚本，或自带）
-- `teams-auto-refresh.py` — Token 刷新（已有）
+- **Teams MCP** — HTTP MCP server（正式认证，无需本地安装）
+- `codex` CLI — Codex review（通过 review-message.sh 脚本）
 
-### 配置：已知收件人
+### 配置：已知收件人（可选）
 
 ```json
 {
   "recipients": {
     "Rohan Kasture": {
       "display_name": "Rohan Kasture",
-      "chat_ids": {
-        "standup": "19:meeting_abc...@thread.v2"
-      },
+      "relationship": "teammate",
       "default_tone": "casual-professional"
     }
-  },
-  "draft_chat_id": "19:meeting_ZDlmNmI1OGItNTViZC00YmJiLWE3ZmQtZjAzYjRjNDU3MWEx@thread.v2",
-  "teams_draft_script": "Q:\\txt-onedrive\\007 files\\session files\\teams_draft.py"
+  }
 }
 ```
 
@@ -162,10 +181,11 @@ Codex review 的 prompt 模板：
 
 | 工具 | 用途 | 关系 |
 |------|------|------|
-| `teams_draft.py` | 底层发送 | 本 skill 包装它 |
-| `teams-auto-refresh.py` | Token 刷新 | 前置依赖 |
+| **Teams MCP** | 发送消息（1:1、群聊、频道） | 本 skill 的发送层 |
 | `workiq-ask_work_iq` | 读取邮件/Teams（只读） | 可作为 context 来源 |
-| `humanize ask-codex` | Codex review | 复用其 review 基础设施 |
+| `codex` CLI | Review gate | 通过 review-message.sh 调用 |
+| ~~`teams_draft.py`~~ | ~~底层发送~~ | **已弃用** — Teams MCP 替代 |
+| ~~`teams-auto-refresh.py`~~ | ~~Token 刷新~~ | **已弃用** — Teams MCP 自带认证 |
 
 ## 成功标准
 
