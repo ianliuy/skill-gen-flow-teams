@@ -62,6 +62,12 @@ if [[ ! -f "$MESSAGE_FILE" ]]; then
     exit 1
 fi
 
+# Validate timeout is a positive integer
+if ! [[ "$CODEX_TIMEOUT" =~ ^[0-9]+$ ]] || [[ "$CODEX_TIMEOUT" -lt 10 ]]; then
+    echo "Error: --codex-timeout must be a positive integer >= 10 (got: '$CODEX_TIMEOUT')" >&2
+    exit 1
+fi
+
 # Detect available review backends
 HAS_COPILOT=false
 HAS_CODEX=false
