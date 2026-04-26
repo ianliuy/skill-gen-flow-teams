@@ -38,6 +38,11 @@ MESSAGE_FILE=""
 # Parse args
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --recipient|--reason|--message-file|--codex-model|--codex-effort|--codex-timeout)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: $1 requires a value" >&2; exit 1
+            fi
+            ;;&
         --recipient)      RECIPIENT="$2"; shift 2 ;;
         --reason)         REASON="$2"; shift 2 ;;
         --message-file)   MESSAGE_FILE="$2"; shift 2 ;;
@@ -128,9 +133,9 @@ run_single_backend() {
     if [[ "$backend" == "copilot" ]]; then
         echo "review-message: trying copilot CLI (model=$CODEX_MODEL, timeout=${backend_timeout}s)..." >&2
         if command -v timeout &>/dev/null; then
-            timeout "$backend_timeout" copilot -p - --model "$CODEX_MODEL" --allow-all -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null
+            timeout "$backend_timeout" copilot -p - --model "$CODEX_MODEL" -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null
         else
-            copilot -p - --model "$CODEX_MODEL" --allow-all -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null &
+            copilot -p - --model "$CODEX_MODEL" -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null &
             local pid=$!
             local elapsed=0
             while kill -0 "$pid" 2>/dev/null; do
