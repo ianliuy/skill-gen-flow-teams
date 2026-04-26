@@ -7,7 +7,7 @@ allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), mcp__microsoft-teams__Sen
 
 # Teams Send — Draft → Review → Send to Self
 
-A lightweight 3-step flow: draft a Teams message from user context, pass it through a fail-closed Codex review gate, and send the approved message to the user's own "Notes to Self" chat via Teams MCP.
+A lightweight 3-step flow: draft a Teams message from user context, pass it through a fail-closed AI review gate (Copilot CLI preferred, Codex fallback), and send the approved message to the user's own "Notes to Self" chat via Teams MCP.
 
 v1 is **self-send only**. The user reviews the message in their Teams and manually forwards it to the intended recipient.
 
@@ -25,7 +25,7 @@ flowchart TD
     ASK --> VALIDATE
     VALIDATE -->|Yes| DRAFT[Draft structured message:<br/>recipient, message_html,<br/>reason, tone, urgency]
     DRAFT --> SAVE[Save draft to<br/>.genflow/teams/drafts/]
-    SAVE --> REVIEW[Codex review gate<br/>bash scripts/review-message.sh]
+    SAVE --> REVIEW[AI review gate<br/>bash scripts/review-message.sh]
     REVIEW --> PARSE{Parse review output<br/>first token only}
     PARSE -->|APPROVED| AUDIT_PRE[Write audit JSON<br/>status=sending]
     AUDIT_PRE --> SEND[SendMessageToSelf<br/>contentType=html]

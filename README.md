@@ -1,6 +1,6 @@
 # genflow-teams
 
-Lightweight plugin for sending Teams messages with AI-assisted drafting and fail-closed Codex review.
+Lightweight plugin for sending Teams messages with AI-assisted drafting and fail-closed AI review.
 
 Works with both **Copilot CLI** and **Claude Code** (same plugin structure).
 
@@ -9,7 +9,7 @@ Works with both **Copilot CLI** and **Claude Code** (same plugin structure).
 ## Flow
 
 ```
-User context → AI draft (recipient + HTML message + reason) → Codex review (fail-closed) → Send to self via Teams MCP
+User context → AI draft (recipient + HTML message + reason) → AI review (fail-closed) → Send to self via Teams MCP
 ```
 
 ## Quick Start
@@ -57,25 +57,25 @@ The review gate uses **Copilot CLI** (`copilot -p -s`) if available, falls back 
 ├── commands/send.md             # /genflow-teams:send command entry
 ├── skills/teams-send/SKILL.md   # Core skill (flow: draft → review → send)
 ├── scripts/
-│   ├── review-message.sh        # Codex review gate (fail-closed)
+│   ├── review-message.sh        # AI review gate (Copilot CLI → Codex fallback)
 │   └── review-message.cmd       # Windows launcher
 ├── config/
 │   └── default_config.json      # Defaults (tone, codex model)
 └── .genflow/teams/
     ├── drafts/                  # Message drafts (md files)
     ├── history/                 # Audit trail (JSON per invocation)
-    └── reviews/                 # Codex review results
+    └── reviews/                 # Review results
 ```
 
 ## Review Gate
 
-The Codex review gate is **fail-closed**:
+The review gate is **fail-closed** (uses Copilot CLI, falls back to Codex):
 - `APPROVED` → send to self
 - `REVISION_NEEDED: <suggestions>` → revise and retry (max 2 retries)
 - `REJECT: <reason>` → stop, do not send
 - Any error / timeout / invalid output → stop, do not send
 
-There is **no auto-approve**. If Codex is down, the message is not sent.
+There is **no auto-approve**. If both Copilot CLI and Codex are down, the message is not sent.
 
 ## Audit Trail
 

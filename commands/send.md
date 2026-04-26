@@ -1,6 +1,6 @@
 ---
 name: send
-description: Draft a Teams message from context, get Codex review (fail-closed), then send to self via Teams MCP.
+description: Draft a Teams message from context, get AI review (fail-closed), then send to self via Teams MCP.
 argument-hint: "<context: who to message and what to say>"
 ---
 
@@ -39,7 +39,7 @@ casual-professional | formal | casual
 normal | urgent | low
 ```
 
-5. Run Codex review (fail-closed — if this fails for ANY reason, STOP):
+5. Run AI review (fail-closed — if this fails for ANY reason, STOP):
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-message.sh" --recipient "<name>" --reason "<why>" --message-file "<draft-path>"

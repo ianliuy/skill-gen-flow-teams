@@ -62,18 +62,18 @@ if [[ ! -f "$MESSAGE_FILE" ]]; then
     exit 1
 fi
 
-# Detect review backend: copilot (preferred) → codex (fallback)
-REVIEW_BACKEND=""
-if command -v copilot &>/dev/null; then
-    REVIEW_BACKEND="copilot"
-elif command -v codex &>/dev/null; then
-    REVIEW_BACKEND="codex"
-else
+# Detect available review backends
+HAS_COPILOT=false
+HAS_CODEX=false
+command -v copilot &>/dev/null && HAS_COPILOT=true
+command -v codex &>/dev/null && HAS_CODEX=true
+
+if [[ "$HAS_COPILOT" == "false" && "$HAS_CODEX" == "false" ]]; then
     echo "Error: Neither copilot CLI nor codex CLI found. Review gate is fail-closed." >&2
     exit 2
 fi
 
-# Build the review prompt (static parts only — draft content goes via stdin)
+# Build the review prompt
 REVIEW_PROMPT="You are a Teams message reviewer. Review the draft message provided below.
 
 Recipient: ${RECIPIENT}
@@ -97,21 +97,47 @@ Respond with EXACTLY one of these three formats (first line must start with the 
 - REVISION_NEEDED: <specific suggestions for improvement>
 - REJECT: <reason why this message should not be sent>"
 
-# Run review with timeout
-echo "review-message: running review via $REVIEW_BACKEND (model=$CODEX_MODEL timeout=${CODEX_TIMEOUT}s)..." >&2
+# Write prompt to temp file to avoid shell quoting issues (fixes P3)
+PROMPT_FILE="/tmp/genflow-review-prompt-$$.txt"
+echo "$REVIEW_PROMPT" > "$PROMPT_FILE"
+trap 'rm -f "$PROMPT_FILE" /tmp/genflow-review-$$.out' EXIT
 
-# Build the review command based on backend
-run_review() {
-    if [[ "$REVIEW_BACKEND" == "copilot" ]]; then
-        copilot -p "$REVIEW_PROMPT" --model "$CODEX_MODEL" --allow-all -s 2>/dev/null
-    else
-        codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$REVIEW_PROMPT" 2>/dev/null
+# Run review with copilot → codex fallback (fixes P2)
+# If copilot is present but fails at runtime, fall back to codex before giving up.
+run_review_with_fallback() {
+    local result=""
+    if [[ "$HAS_COPILOT" == "true" ]]; then
+        echo "review-message: trying copilot CLI (model=$CODEX_MODEL)..." >&2
+        result=$(copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s 2>/dev/null) && {
+            echo "$result"
+            return 0
+        }
+        echo "review-message: copilot failed, trying codex fallback..." >&2
     fi
+    if [[ "$HAS_CODEX" == "true" ]]; then
+        echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT})..." >&2
+        result=$(codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" 2>/dev/null) && {
+            echo "$result"
+            return 0
+        }
+    fi
+    return 1
 }
 
+# Execute with timeout
 RESULT=""
+echo "review-message: running review (timeout=${CODEX_TIMEOUT}s)..." >&2
+
 if command -v timeout &>/dev/null; then
-    RESULT=$(timeout "$CODEX_TIMEOUT" bash -c "$(declare -f run_review); REVIEW_BACKEND='$REVIEW_BACKEND'; CODEX_MODEL='$CODEX_MODEL'; CODEX_EFFORT='$CODEX_EFFORT'; REVIEW_PROMPT='$(echo "$REVIEW_PROMPT" | sed "s/'/'\\''/g")'; run_review") || {
+    RESULT=$(timeout "$CODEX_TIMEOUT" bash -c "
+        HAS_COPILOT='$HAS_COPILOT'
+        HAS_CODEX='$HAS_CODEX'
+        CODEX_MODEL='$CODEX_MODEL'
+        CODEX_EFFORT='$CODEX_EFFORT'
+        PROMPT_FILE='$PROMPT_FILE'
+        $(declare -f run_review_with_fallback)
+        run_review_with_fallback
+    ") || {
         EXIT_CODE=$?
         if [[ $EXIT_CODE -eq 124 ]]; then
             echo "Error: Review timed out after ${CODEX_TIMEOUT}s. Review gate is fail-closed." >&2
@@ -121,27 +147,24 @@ if command -v timeout &>/dev/null; then
         exit 3
     }
 else
-    # No GNU timeout — use background process + wait as portable fallback
-    run_review > /tmp/genflow-review-$$.out &
+    # No GNU timeout — portable fallback
+    run_review_with_fallback > /tmp/genflow-review-$$.out &
     REVIEW_PID=$!
     SECONDS=0
     while kill -0 "$REVIEW_PID" 2>/dev/null; do
         if [[ $SECONDS -ge $CODEX_TIMEOUT ]]; then
             kill "$REVIEW_PID" 2>/dev/null || true
             wait "$REVIEW_PID" 2>/dev/null || true
-            rm -f /tmp/genflow-review-$$.out
             echo "Error: Review timed out after ${CODEX_TIMEOUT}s (portable). Review gate is fail-closed." >&2
             exit 3
         fi
         sleep 1
     done
     wait "$REVIEW_PID" || {
-        rm -f /tmp/genflow-review-$$.out
         echo "Error: Review failed (exit code $?). Review gate is fail-closed." >&2
         exit 3
     }
     RESULT=$(cat /tmp/genflow-review-$$.out)
-    rm -f /tmp/genflow-review-$$.out
 fi
 
 # Validate output is non-empty
