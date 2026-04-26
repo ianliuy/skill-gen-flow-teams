@@ -61,17 +61,17 @@ echo "--- Output Parsing Logic ---"
 # Test the parsing logic directly (we can't run codex in tests, but we can test the case statement)
 # Simulate by testing the awk+case logic
 
-# Valid: APPROVED (sole word)
-FIRST_LINE="APPROVED"
-FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
-TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED" == "APPROVED" ]] && pass "APPROVED (sole word) → valid" || fail "APPROVED parsing"
+# Valid: APPROVED (sole word, sole line)
+RESULT_FULL="APPROVED"
+FIRST_TOKEN=$(echo "$RESULT_FULL" | head -1 | awk '{print $1}')
+TRIMMED_FULL=$(echo "$RESULT_FULL" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED_FULL" == "APPROVED" ]] && pass "APPROVED (sole content) → valid" || fail "APPROVED parsing"
 
-# Invalid: APPROVED with extra text
-FIRST_LINE="APPROVED (timeout, auto-approved)"
-FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
-TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED" != "APPROVED" ]] && pass "APPROVED with extra text → rejected" || fail "should reject APPROVED with trailing text"
+# Invalid: APPROVED with extra text on same line
+RESULT_FULL="APPROVED (timeout, auto-approved)"
+FIRST_TOKEN=$(echo "$RESULT_FULL" | head -1 | awk '{print $1}')
+TRIMMED_FULL=$(echo "$RESULT_FULL" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED_FULL" != "APPROVED" ]] && pass "APPROVED with extra text → rejected" || fail "should reject APPROVED with trailing text"
 
 # Valid: REVISION_NEEDED:
 FIRST_LINE="REVISION_NEEDED: please fix the tone"
@@ -99,8 +99,14 @@ FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
 # Shell metacharacter safety
 FIRST_LINE='APPROVED; rm -rf /'
 FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
-TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-[[ "$TRIMMED" != "APPROVED" ]] && pass "APPROVED with metacharacters → rejected" || fail "should reject metacharacters"
+RESULT_FULL="$FIRST_LINE"
+TRIMMED_FULL=$(echo "$RESULT_FULL" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$TRIMMED_FULL" != "APPROVED" ]] && pass "APPROVED with metacharacters → rejected" || fail "should reject metacharacters"
+
+# Multi-line APPROVED (regression: APPROVED\nextra text should be rejected)
+RESULT_FULL=$'APPROVED\nBut also here is some extra commentary'
+TRIMMED_FULL=$(echo "$RESULT_FULL" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$TRIMMED_FULL" != "APPROVED" ]] && pass "multi-line APPROVED → rejected" || fail "should reject multi-line APPROVED"
 
 rm -f "$TMPFILE"
 

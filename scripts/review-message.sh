@@ -146,10 +146,10 @@ FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
 
 case "$FIRST_TOKEN" in
     APPROVED)
-        # APPROVED must be the ONLY word on the line (reject "APPROVED (timeout, auto-approved)" etc.)
-        TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-        if [[ "$TRIMMED" != "APPROVED" ]]; then
-            echo "Error: APPROVED must be the sole word on the first line, got: '$FIRST_LINE'. Review gate is fail-closed." >&2
+        # APPROVED must be the ONLY content in the entire response (single word, single line)
+        TRIMMED_FULL=$(echo "$RESULT" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        if [[ "$TRIMMED_FULL" != "APPROVED" ]]; then
+            echo "Error: APPROVED must be the sole content of the response (no extra lines/text). Review gate is fail-closed." >&2
             exit 4
         fi
         ;;
