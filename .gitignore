@@ -1,0 +1,16 @@
+# Genflow runtime data
+.genflow/teams/drafts/
+.genflow/teams/history/
+.genflow/teams/reviews/
+
+# Humanize loop state
+.humanize/rlcr/
+.humanize/skill/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

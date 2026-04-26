@@ -1,0 +1,9 @@
+{
+  "teams_draft_script": "Q:\\txt-onedrive\\007 files\\session files\\teams_draft.py",
+  "teams_refresh_script": "Q:\\txt-onedrive\\007 files\\session files\\teams-auto-refresh.py",
+  "draft_chat_id": "19:meeting_ZDlmNmI1OGItNTViZC00YmJiLWE3ZmQtZjAzYjRjNDU3MWEx@thread.v2",
+  "default_tone": "casual-professional",
+  "default_send_mode": "draft",
+  "codex_model": "gpt-5.4:high",
+  "codex_timeout": 300
+}

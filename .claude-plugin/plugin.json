@@ -1,0 +1,17 @@
+{
+  "name": "genflow-teams",
+  "description": "Lightweight Teams message skill: draft with context → Codex review → send. Structured messaging with audit trail.",
+  "version": "0.1.0",
+  "author": {
+    "name": "yiyangliu"
+  },
+  "repository": "https://github.com/ianliuy/skill-gen-flow-teams",
+  "license": "MIT",
+  "keywords": [
+    "teams",
+    "messaging",
+    "codex-review",
+    "audit-trail",
+    "lightweight-skill"
+  ]
+}
