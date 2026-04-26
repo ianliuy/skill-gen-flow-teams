@@ -27,7 +27,7 @@ echo "--- Valid 'sent' record ---"
 SENT_JSON='{
   "run_id": "abc-123-def",
   "timestamp": "2026-04-26T01:00:00-07:00",
-  "intended_recipient": "Rohan Kasture",
+  "intended_recipient": "Alice Smith",
   "message_html": "<p>Test message</p>",
   "reason": "Test reason",
   "tone": "casual-professional",
@@ -35,7 +35,7 @@ SENT_JSON='{
   "review_result": "APPROVED",
   "review_raw": "APPROVED",
   "status": "sent",
-  "teams_message_id": "1777191934707",
+  "teams_message_id": "123456789",
   "error": null,
   "draft_path": ".genflow/teams/drafts/draft-20260426-010000.md"
 }'
@@ -51,7 +51,7 @@ echo "--- Valid 'rejected' record ---"
 REJECTED_JSON='{
   "run_id": "abc-456-ghi",
   "timestamp": "2026-04-26T02:00:00-07:00",
-  "intended_recipient": "Rohan Kasture",
+  "intended_recipient": "Alice Smith",
   "message_html": "<p>Password is hunter2</p>",
   "reason": "Share credentials",
   "tone": "casual",

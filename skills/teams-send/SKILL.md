@@ -147,7 +147,7 @@ Every invocation produces a JSON file in `.genflow/teams/history/YYYYMMDD-HHMMSS
 {
   "run_id": "<uuid>",
   "timestamp": "2026-04-26T01:00:00-07:00",
-  "intended_recipient": "Rohan Kasture",
+  "intended_recipient": "Alice Smith",
   "message_html": "<p>...</p>",
   "reason": "会议冲突需要改时间",
   "tone": "casual-professional",
@@ -155,7 +155,7 @@ Every invocation produces a JSON file in `.genflow/teams/history/YYYYMMDD-HHMMSS
   "review_result": "APPROVED",
   "review_raw": "APPROVED",
   "status": "sent",
-  "teams_message_id": "1777191934707",
+  "teams_message_id": "123456789",
   "error": null,
   "draft_path": ".genflow/teams/drafts/draft-20260426-010000.md"
 }

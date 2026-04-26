@@ -17,16 +17,16 @@
 ## 用户体验 / How it feels
 
 ```
-用户: /teams:send 提醒 Rohan 明天 standup 改到 10am，因为我有个冲突的会议
+用户: /teams:send remind Alice tomorrow's standup is moved to 10am, I have a conflicting meeting
 
 → AI 综合上下文，草拟消息：
-  📧 收件人: Rohan Kasture
-  📝 消息: Hi Rohan, heads up — I have a conflicting meeting tomorrow, 
+  📧 收件人: Alice Smith
+  📝 消息: Hi Alice, heads up — I have a conflicting meeting tomorrow, 
            so I'd like to move our standup to 10am. Does that work for you?
   💡 理由: 用户有会议冲突，需要协调 standup 时间
 
-→ Codex review: ✅ 语气合适，内容清晰，无敏感信息
-→ 发送到 Draft Chat（用户确认后可手动转发给 Rohan）
+→ AI review: ✅ 语气合适，内容清晰，无敏感信息
+→ 发送到自己的 Notes to Self（用户手动转发给 Alice）
 → 记录到 .genflow/teams/history/
 ```
 
@@ -50,9 +50,9 @@ DRAFT → REVIEW → SEND
 
 ```json
 {
-  "recipient": "Rohan Kasture",
-  "chat_id": "19:meeting_ZDlm...@thread.v2",  // optional, 已知群聊直发
-  "message_html": "<p>Hi Rohan, ...</p>",
+  "recipient": "Alice Smith",
+  "chat_id": "19:meeting_xxx...@thread.v2",  // optional
+  "message_html": "<p>Hi Alice, ...</p>",
   "reason": "用户有会议冲突，需要协调 standup 时间",
   "tone": "casual-professional",
   "urgency": "normal"
@@ -102,13 +102,13 @@ Teams MCP 配置（加到 `~/.copilot/mcp-config.json` 或 `.vscode/mcp.json`）
 ```json
 {
   "microsoft-teams": {
-    "url": "https://agent365.svc.cloud.microsoft/agents/tenants/72f988bf-86f1-41af-91ab-2d7cd011db47/servers/mcp_TeamsServer",
+    "url": "https://agent365.svc.cloud.microsoft/agents/tenants/<YOUR_TENANT_ID>/servers/mcp_TeamsServer",
     "type": "http"
   }
 }
 ```
 
-Teams MCP 能力（from eng.ms docs）：
+Teams MCP 能力：
 - 列出聊天、创建 1:1/群聊
 - 发送消息（1:1、群聊、频道）
 - 列出频道、创建频道帖子、回复线程
@@ -126,8 +126,8 @@ AI 直接调用 Teams MCP 工具发消息，不需要包装脚本。
 ```json
 {
   "recipients": {
-    "Rohan Kasture": {
-      "display_name": "Rohan Kasture",
+    "Alice Smith": {
+      "display_name": "Alice Smith",
       "relationship": "teammate",
       "default_tone": "casual-professional"
     }

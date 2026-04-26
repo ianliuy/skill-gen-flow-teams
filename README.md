@@ -16,10 +16,10 @@ User context → AI draft (recipient + HTML message + reason) → AI review (fai
 
 ```bash
 # Invoke the skill:
-/genflow-teams:send 提醒 Rohan 明天 standup 改到 10am
+/genflow-teams:send remind Alice that tomorrow's standup is moved to 10am
 
 # With more context:
-/genflow-teams:send 跟 Rohan 说一下昨天 PR review 的 feedback 已经 address 了，让他 re-review
+/genflow-teams:send tell Alice the PR feedback has been addressed, ask for re-review
 ```
 
 ## Prerequisites
@@ -32,16 +32,16 @@ Add to `~/.copilot/mcp-config.json` (Copilot CLI) or `.vscode/mcp.json` (VS Code
 {
   "mcpServers": {
     "microsoft-teams": {
-      "url": "https://agent365.svc.cloud.microsoft/agents/tenants/72f988bf-86f1-41af-91ab-2d7cd011db47/servers/mcp_TeamsServer",
+      "url": "https://agent365.svc.cloud.microsoft/agents/tenants/<YOUR_TENANT_ID>/servers/mcp_TeamsServer",
       "type": "http"
     }
   }
 }
 ```
 
-Auth uses your Microsoft tenant identity automatically.
+Auth uses your Microsoft tenant identity automatically. Replace `<YOUR_TENANT_ID>` with your Azure AD tenant ID.
 
-Source: [AccountUX AI Tools (eng.ms)](https://eng.ms/docs/microsoft-security/identity/auth/decentralized-identities/decentralized-identity-services/authentication-experiences-wiki/authx/alc-ad-msa-accountux/accountux-ai-tools)
+See [Microsoft MCP documentation](https://learn.microsoft.com/graph/mcp-server/get-started) for setup details.
 
 ### 2. Copilot CLI or Codex CLI (at least one required)
 
