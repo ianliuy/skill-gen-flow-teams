@@ -1,6 +1,6 @@
 {
   "name": "genflow-teams",
-  "description": "Lightweight Teams message skill: draft with context → Codex review → send. Structured messaging with audit trail.",
+  "description": "Lightweight Teams message skill: draft with context → fail-closed Codex review → send to self via Teams MCP. v1 is self-send only.",
   "version": "0.1.0",
   "author": {
     "name": "yiyangliu"
@@ -12,6 +12,7 @@
     "messaging",
     "codex-review",
     "audit-trail",
-    "lightweight-skill"
+    "self-send",
+    "teams-mcp"
   ]
 }

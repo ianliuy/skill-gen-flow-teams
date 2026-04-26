@@ -1,33 +1,53 @@
 ---
 name: teams-send
-description: Draft a Teams message from context, review with Codex, then send to self via Teams MCP. Outputs recipient, message (HTML), and reason.
+description: Draft a Teams message from context, review with Codex (fail-closed), then send to self via Teams MCP SendMessageToSelf. Outputs recipient, message (HTML), and reason.
 argument-hint: "<context: who to message and what to say>"
 allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*)"
 ---
 
-# Teams Send — Draft → Review → Send
+# Teams Send — Draft → Review → Send to Self
 
-A lightweight 3-step flow for sending Teams messages with AI-assisted drafting and Codex review.
+A lightweight 3-step flow: draft a Teams message from user context, pass it through a fail-closed Codex review gate, and send the approved message to the user's own "Notes to Self" chat via Teams MCP.
 
-**Prerequisite**: Teams MCP must be configured (via agency or mcp.json). The skill uses Teams MCP tools directly to send messages — no external scripts or token hacking needed.
+v1 is **self-send only**. The user reviews the message in their Teams and manually forwards it to the intended recipient.
+
+## Prerequisites
+
+- **Teams MCP** must be configured and authenticated (provides `SendMessageToSelf` tool)
+- **Codex CLI** must be installed (`codex exec` is required — review is fail-closed, no fallback)
 
 ## Flow
 
 ```mermaid
 flowchart TD
-    BEGIN([User invokes skill with context]) --> PARSE[Parse context<br/>Identify recipient, intent, tone]
-    PARSE --> DRAFT[Draft structured message:<br/>- recipient<br/>- message_html<br/>- reason<br/>- tone/urgency]
+    BEGIN([User invokes skill with context]) --> VALIDATE{Context non-empty?}
+    VALIDATE -->|No| ASK[Ask user for context]
+    ASK --> VALIDATE
+    VALIDATE -->|Yes| DRAFT[Draft structured message:<br/>recipient, message_html,<br/>reason, tone, urgency]
     DRAFT --> SAVE[Save draft to<br/>.genflow/teams/drafts/]
-    SAVE --> REVIEW[Codex review gate<br/>Run: scripts/review-message.sh]
-    REVIEW --> REVIEW_OK{Review result?}
-    REVIEW_OK -->|APPROVED| SEND[Send to self via Teams MCP<br/>Use: teams_send_message tool]
-    REVIEW_OK -->|REVISION_NEEDED| FIX[Apply Codex suggestions<br/>Update draft]
+    SAVE --> REVIEW[Codex review gate<br/>bash scripts/review-message.sh]
+    REVIEW --> PARSE{Parse review output<br/>first token only}
+    PARSE -->|APPROVED| AUDIT_PRE[Write audit JSON<br/>status=sending]
+    AUDIT_PRE --> SEND[SendMessageToSelf<br/>contentType=html]
+    SEND --> SEND_OK{Send succeeded?}
+    SEND_OK -->|Yes| AUDIT_SENT[Update audit: status=sent<br/>teams_message_id]
+    SEND_OK -->|No| AUDIT_ERR[Update audit: status=error]
+    AUDIT_ERR --> REPORT_ERR[Report error to user]
+    REPORT_ERR --> END_ERR([END - Error])
+    AUDIT_SENT --> REPORT_OK[Report: ✅ Sent to self]
+    REPORT_OK --> END_OK([END - Sent])
+    PARSE -->|REVISION_NEEDED| RETRY{Retry count < 2?}
+    RETRY -->|Yes| FIX[Apply Codex suggestions<br/>Update draft]
     FIX --> REVIEW
-    REVIEW_OK -->|REJECT| REPORT_REJECT[Report rejection reason<br/>Stop — do not send]
-    REPORT_REJECT --> END_CANCEL([END - Not sent])
-    SEND --> LOG[Write audit trail<br/>.genflow/teams/history/]
-    LOG --> REPORT[Report: ✅ Sent to self<br/>recipient + timestamp]
-    REPORT --> END_OK([END - Sent])
+    RETRY -->|No| AUDIT_FAIL[Write audit: status=revision_exhausted]
+    AUDIT_FAIL --> REPORT_FAIL[Report: max revisions reached]
+    REPORT_FAIL --> END_FAIL([END - Not sent])
+    PARSE -->|REJECT| AUDIT_REJ[Write audit: status=rejected]
+    AUDIT_REJ --> REPORT_REJ[Report rejection reason]
+    REPORT_REJ --> END_REJ([END - Rejected])
+    PARSE -->|Invalid/Error| AUDIT_GATE[Write audit: status=review_error]
+    AUDIT_GATE --> REPORT_GATE[Report: review gate failure]
+    REPORT_GATE --> END_GATE([END - Gate Error])
 ```
 
 ## Step 1: DRAFT
@@ -46,13 +66,13 @@ Write the draft to `.genflow/teams/drafts/draft-YYYYMMDD-HHMMSS.md`:
 <p>HTML formatted message content</p>
 
 ## Reason
-<why this message is being sent — context for audit trail and Codex review>
+<why this message is being sent>
 
 ## Tone
-casual-professional | formal | casual
+casual-professional
 
 ## Urgency
-normal | urgent | low
+normal
 ```
 
 ### Message Formatting Rules
@@ -61,10 +81,11 @@ normal | urgent | low
 - Use: `<p>`, `<b>`, `<i>`, `<ul>`, `<li>`, `<ol>`, `<table>`, `<tr>`, `<td>`, `<br>`, `<h3>`
 - Do NOT use: `**bold**`, `- list items`, `|---|` tables, `` `backticks` ``
 - Keep messages concise — Teams is chat, not email
+- Escape `<` and `>` in non-HTML content to prevent injection
 
-## Step 2: REVIEW (Codex Gate)
+## Step 2: REVIEW (Fail-Closed Codex Gate)
 
-Run the review script with the draft:
+Run the review script:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-message.sh" \
@@ -73,27 +94,41 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-message.sh" \
   --message-file "<path-to-draft>"
 ```
 
-Codex checks:
-1. Tone appropriate for the intended recipient?
-2. Content accurate and complete? (no placeholders, no hallucinated details)
-3. Is Teams the right channel? (or should this be email/in-person?)
-4. Any sensitive information? (passwords, tokens, private data)
-5. HTML formatting correct for Teams?
+### Review Output Contract
 
-Output: `APPROVED` | `REVISION_NEEDED: <suggestions>` | `REJECT: <reason>`
+The script outputs exactly one of three tokens on the first line:
+- `APPROVED` — message is safe to send
+- `REVISION_NEEDED: <suggestions>` — must revise and re-review (max 2 retries)
+- `REJECT: <reason>` — do NOT send
 
-If `REVISION_NEEDED`: apply suggestions, update the draft file, re-run review.
-If `REJECT`: stop, report the reason to the user, do NOT send.
+**Any other output (including empty, error messages, or variant formats) means the gate FAILED. Do NOT send.**
 
-## Step 3: SEND (via Teams MCP)
+### Fail-Closed Behavior
 
-After Codex approval, send the message **to the user's own chat** (self-note / draft inbox pattern).
+| Situation | Behavior |
+|-----------|----------|
+| Codex CLI not installed | Script exits non-zero → STOP, report error |
+| Codex times out | Script exits non-zero → STOP, report error |
+| Codex returns empty output | Script exits non-zero → STOP, report error |
+| Codex returns unparseable output | Script exits non-zero → STOP, report error |
+| Script itself fails | STOP, report error |
 
-Use the Teams MCP tools directly:
+**There is NO auto-approve path. If review fails for any reason, the message is NOT sent.**
 
-1. **Find or create a self-chat**: Use `teams_send_message` or equivalent Teams MCP tool to send the message to the user themselves
-2. **Message format**: The HTML content from the draft, prefixed with a header showing the intended recipient and reason:
+### Revision Loop Bound
 
+If `REVISION_NEEDED` is returned, revise the draft and re-run review. Maximum 2 revision attempts. After 2 failed revisions, stop and report to user.
+
+## Step 3: SEND (via Teams MCP SendMessageToSelf)
+
+After `APPROVED`, send the message to the user's own chat:
+
+1. **Write audit JSON** with `status: "sending"` BEFORE the send attempt
+2. Call `SendMessageToSelf` with:
+   - `content`: HTML message with header prefix
+   - `contentType`: `"html"`
+
+Message format sent to Teams:
 ```html
 <b>📧 To:</b> {recipient}<br>
 <b>💡 Why:</b> {reason}<br>
@@ -101,21 +136,16 @@ Use the Teams MCP tools directly:
 {message_html}
 ```
 
-3. The user can then review the message in their Teams and manually forward/copy it to the actual recipient
-
-### Why send to self?
-
-- **Safe by default**: No accidental sends to wrong people
-- **No `Chat.Create` scope needed**: Sending to self or known group chats works with standard Teams MCP auth
-- **Audit trail**: Message appears in user's Teams history
-- **Future**: Can upgrade to direct send once recipient resolution is confident
+3. On success: update audit JSON with `status: "sent"` and `teams_message_id`
+4. On failure: update audit JSON with `status: "error"` and `error` field
 
 ## Audit Trail
 
-Each message (sent or rejected) is logged to `.genflow/teams/history/YYYYMMDD-HHMMSS.json`:
+Every invocation produces a JSON file in `.genflow/teams/history/YYYYMMDD-HHMMSS_{run_id}.json`:
 
 ```json
 {
+  "run_id": "<uuid>",
   "timestamp": "2026-04-26T01:00:00-07:00",
   "intended_recipient": "Rohan Kasture",
   "message_html": "<p>...</p>",
@@ -123,18 +153,12 @@ Each message (sent or rejected) is logged to `.genflow/teams/history/YYYYMMDD-HH
   "tone": "casual-professional",
   "urgency": "normal",
   "review_result": "APPROVED",
-  "review_notes": "",
-  "sent_to": "self",
-  "status": "sent"
+  "review_raw": "APPROVED",
+  "status": "sent",
+  "teams_message_id": "1777191934707",
+  "error": null,
+  "draft_path": ".genflow/teams/drafts/draft-20260426-010000.md"
 }
 ```
 
-## Error Handling
-
-| Situation | Action |
-|-----------|--------|
-| Teams MCP not available | Report error: "Teams MCP not configured. Install via agency or mcp.json." |
-| Codex not available | Skip review, but warn user: "Codex unavailable, sending without review" |
-| Codex timeout | Auto-approve with warning |
-| Send failure | Log error, report to user |
-| Empty context | Ask user for more details |
+Status values: `sending` | `sent` | `rejected` | `revision_exhausted` | `review_error` | `error`

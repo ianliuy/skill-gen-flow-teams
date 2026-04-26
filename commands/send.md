@@ -1,6 +1,6 @@
 ---
 name: send
-description: Draft a Teams message from context, get Codex review, then send to self via Teams MCP.
+description: Draft a Teams message from context, get Codex review (fail-closed), then send to self via Teams MCP.
 argument-hint: "<context: who to message and what to say>"
 ---
 
@@ -10,39 +10,27 @@ Read and execute below with ultrathink.
 
 ## Prerequisites
 
-Teams MCP must be available. Check by verifying Teams MCP tools exist (e.g., `teams_send_message`, `teams_list_chats`, or similar). If not available, report error and stop.
+1. **Teams MCP** must be available — verify `SendMessageToSelf` tool exists. If not: report "Teams MCP not configured" and STOP.
+2. **Codex CLI** must be installed — the review gate is fail-closed, there is no fallback.
 
 ## Flow
 
 1. Parse the user's context to identify **recipient**, **message intent**, and **tone**
-2. Draft a structured message in HTML format for Teams
-3. Save draft to `.genflow/teams/drafts/draft-YYYYMMDD-HHMMSS.md`
-4. Run Codex review:
-
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-message.sh" --recipient "<name>" --reason "<why>" --message-file "<path-to-draft>"
-```
-
-5. If `APPROVED` → send to self via Teams MCP tools (send the message to the current user's own chat as a self-note)
-6. If `REVISION_NEEDED` → apply suggestions, update draft, re-run review
-7. If `REJECT` → stop, report reason, do NOT send
-8. Log the result to `.genflow/teams/history/`
-
-## Message Draft Format
-
-Write the draft to `.genflow/teams/drafts/draft-YYYYMMDD-HHMMSS.md`:
+2. If context is empty or unclear, ask for more details — do NOT proceed with a guess
+3. Draft a structured HTML message
+4. Save draft to `.genflow/teams/drafts/draft-YYYYMMDD-HHMMSS.md` with these sections:
 
 ```markdown
 # Teams Message Draft
 
 ## Recipient
-<intended recipient — who this message is for>
+<intended recipient>
 
 ## Message (HTML)
-<p>message content here in HTML</p>
+<p>HTML content</p>
 
 ## Reason
-Why this message is being sent
+<why sending>
 
 ## Tone
 casual-professional | formal | casual
@@ -51,17 +39,38 @@ casual-professional | formal | casual
 normal | urgent | low
 ```
 
-## Sending via Teams MCP
+5. Run Codex review (fail-closed — if this fails for ANY reason, STOP):
 
-After Codex approval, use Teams MCP tools to send the message **to the user themselves** (self-note pattern):
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-message.sh" --recipient "<name>" --reason "<why>" --message-file "<draft-path>"
+```
 
-1. The final message sent should include a header: `📧 To: {recipient} | 💡 Why: {reason}` followed by the actual message content
-2. Use Teams MCP's send/chat tools to deliver to self
-3. The user reviews in their Teams and manually forwards to the actual recipient
+6. Parse the FIRST TOKEN of the output:
+   - `APPROVED` → proceed to send
+   - `REVISION_NEEDED:` → revise draft, re-run review (max 2 retries)
+   - `REJECT:` → STOP, report reason, do NOT send
+   - Anything else (including errors) → STOP, do NOT send
 
-## Important Rules
+7. Write audit JSON to `.genflow/teams/history/` with status `sending` BEFORE attempting send
 
-- Messages MUST use HTML tags (`<p>`, `<b>`, `<table>`, etc.), NOT markdown
-- Never send without Codex review (unless Codex is unavailable — warn user in that case)
-- Always log to `.genflow/teams/history/`, even if review is rejected
-- Send to SELF only — never directly to another person without explicit user action
+8. Send via `SendMessageToSelf`:
+   - `contentType`: `"html"`
+   - `content`: Header + message body:
+     ```
+     <b>📧 To:</b> {recipient}<br>
+     <b>💡 Why:</b> {reason}<br>
+     <hr>
+     {message_html}
+     ```
+
+9. Update audit JSON: `status: "sent"` + `teams_message_id` on success, `status: "error"` on failure
+
+10. Report result to user
+
+## Critical Rules
+
+- Messages MUST use HTML tags, NOT markdown — Teams does not render markdown
+- Review gate is **fail-closed**: no auto-approve, no skip, no override
+- Max 2 revision retries for `REVISION_NEEDED`
+- Always write audit JSON, even on failure/rejection
+- Send to SELF only — never directly to another person

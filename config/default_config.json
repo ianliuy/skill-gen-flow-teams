@@ -1,7 +1,7 @@
 {
-  "send_to": "self",
   "default_tone": "casual-professional",
-  "codex_model": "gpt-5.4:high",
+  "codex_model": "gpt-5.4",
+  "codex_effort": "high",
   "codex_timeout": 300,
-  "_teams_mcp_note": "Teams MCP must be configured in ~/.copilot/mcp-config.json or .vscode/mcp.json. See README for setup."
+  "max_revision_retries": 2
 }
