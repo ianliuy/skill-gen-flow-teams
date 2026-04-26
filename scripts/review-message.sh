@@ -19,8 +19,8 @@
 #   3  — review execution failed or timed out (fail-closed)
 #   4  — review returned empty or unparseable output (fail-closed)
 #
-# SECURITY: Draft content is read from file and embedded in the prompt string.
-# The file path is validated before use. Content is not passed through shell expansion.
+# SECURITY: Draft content is passed to the review backend via stdin (not argv),
+# so it is not visible in process listings or /proc/*/cmdline.
 
 set -euo pipefail
 
@@ -128,9 +128,9 @@ run_single_backend() {
     if [[ "$backend" == "copilot" ]]; then
         echo "review-message: trying copilot CLI (model=$CODEX_MODEL, timeout=${backend_timeout}s)..." >&2
         if command -v timeout &>/dev/null; then
-            timeout "$backend_timeout" copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null
+            timeout "$backend_timeout" copilot -p - --model "$CODEX_MODEL" --allow-all -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null
         else
-            copilot -p "$(cat "$PROMPT_FILE")" --model "$CODEX_MODEL" --allow-all -s > "$out_file" 2>/dev/null &
+            copilot -p - --model "$CODEX_MODEL" --allow-all -s < "$PROMPT_FILE" > "$out_file" 2>/dev/null &
             local pid=$!
             local elapsed=0
             while kill -0 "$pid" 2>/dev/null; do
@@ -142,9 +142,9 @@ run_single_backend() {
     else
         echo "review-message: trying codex CLI (model=${CODEX_MODEL}:${CODEX_EFFORT}, timeout=${backend_timeout}s)..." >&2
         if command -v timeout &>/dev/null; then
-            timeout "$backend_timeout" codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null
+            timeout "$backend_timeout" codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet - < "$PROMPT_FILE" > "$out_file" 2>/dev/null
         else
-            codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet "$(cat "$PROMPT_FILE")" > "$out_file" 2>/dev/null &
+            codex exec --model "${CODEX_MODEL}:${CODEX_EFFORT}" --quiet - < "$PROMPT_FILE" > "$out_file" 2>/dev/null &
             local pid=$!
             local elapsed=0
             while kill -0 "$pid" 2>/dev/null; do

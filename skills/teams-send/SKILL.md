@@ -2,7 +2,7 @@
 name: teams-send
 description: Draft a Teams message from context, AI review (Copilot CLI / Codex, fail-closed), then send to self via Teams MCP SendMessageToSelf. Outputs recipient, message (HTML), and reason.
 argument-hint: "<context: who to message and what to say>"
-allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), mcp__microsoft-teams__SendMessageToSelf, mcp__microsoft-teams__SendMessageToChat, mcp__microsoft-teams__CreateChat, mcp__microsoft-teams__ListChats"
+allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), mcp__microsoft-teams__SendMessageToSelf"
 ---
 
 # Teams Send — Draft → Review → Send to Self
@@ -108,7 +108,7 @@ The script outputs exactly one of three tokens on the first line:
 | Situation | Behavior |
 |-----------|----------|
 | Neither Copilot CLI nor Codex installed | Script exits non-zero → STOP, report error |
-| Review backend times out | Script exits non-zero → STOP, report error (each backend gets its own timeout) |
+| Review backend times out | Script exits non-zero → STOP, report error. Note: Copilot (preferred) gets the full timeout budget. Codex fallback only runs if Copilot fails quickly (crash/error), with remaining time. If Copilot consumes the full timeout, Codex does not run — this is by design (Copilot is preferred). |
 | Review returns empty output | Script exits non-zero → STOP, report error |
 | Review returns unparseable output | Script exits non-zero → STOP, report error |
 | Script itself fails | STOP, report error |
