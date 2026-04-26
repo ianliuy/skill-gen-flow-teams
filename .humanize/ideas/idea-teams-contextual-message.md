@@ -102,7 +102,7 @@ Teams MCP 配置（加到 `~/.copilot/mcp-config.json` 或 `.vscode/mcp.json`）
 ```json
 {
   "microsoft-teams": {
-    "url": "https://agent365.svc.cloud.microsoft/agents/tenants/<YOUR_TENANT_ID>/servers/mcp_TeamsServer",
+    "url": "https://agent365.svc.cloud.microsoft/agents/tenants/72f988bf-86f1-41af-91ab-2d7cd011db47/servers/mcp_TeamsServer",
     "type": "http"
   }
 }

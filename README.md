@@ -32,14 +32,14 @@ Add to `~/.copilot/mcp-config.json` (Copilot CLI) or `.vscode/mcp.json` (VS Code
 {
   "mcpServers": {
     "microsoft-teams": {
-      "url": "https://agent365.svc.cloud.microsoft/agents/tenants/<YOUR_TENANT_ID>/servers/mcp_TeamsServer",
+      "url": "https://agent365.svc.cloud.microsoft/agents/tenants/72f988bf-86f1-41af-91ab-2d7cd011db47/servers/mcp_TeamsServer",
       "type": "http"
     }
   }
 }
 ```
 
-Auth uses your Microsoft tenant identity automatically. Replace `<YOUR_TENANT_ID>` with your Azure AD tenant ID.
+Auth uses your Microsoft tenant identity automatically. The tenant ID `72f988bf-...` is Microsoft's public tenant — this is the correct value for Microsoft corp accounts.
 
 See [Microsoft MCP documentation](https://learn.microsoft.com/graph/mcp-server/get-started) for setup details.
 
