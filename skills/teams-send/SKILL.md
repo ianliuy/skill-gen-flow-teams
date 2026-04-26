@@ -2,7 +2,7 @@
 name: teams-send
 description: Draft a Teams message from context, review with Codex (fail-closed), then send to self via Teams MCP SendMessageToSelf. Outputs recipient, message (HTML), and reason.
 argument-hint: "<context: who to message and what to say>"
-allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*)"
+allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/scripts/*), mcp__microsoft-teams__SendMessageToSelf, mcp__microsoft-teams__SendMessageToChat, mcp__microsoft-teams__CreateChat, mcp__microsoft-teams__ListChats"
 ---
 
 # Teams Send — Draft → Review → Send to Self

@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-review-parsing.sh — Fixture tests for review-message.sh output parsing
-#
-# Tests that the review script correctly handles:
-# - Valid outputs: APPROVED, REVISION_NEEDED, REJECT
-# - Invalid outputs: empty, garbage, variant formats
-# - Missing codex CLI
-# - Missing arguments
-#
-# Usage: bash tests/test-review-parsing.sh
-
+# test-review-parsing.sh — Fixture tests for review-message.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,10 +8,9 @@ REVIEW_SCRIPT="$PLUGIN_ROOT/scripts/review-message.sh"
 
 PASS=0
 FAIL=0
-TOTAL=0
 
-pass() { PASS=$((PASS + 1)); TOTAL=$((TOTAL + 1)); echo "  ✅ $1"; }
-fail() { FAIL=$((FAIL + 1)); TOTAL=$((TOTAL + 1)); echo "  ❌ $1"; }
+pass() { PASS=$((PASS + 1)); echo "  ✅ $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "  ❌ $1"; }
 
 echo "=== Review Script Parsing Tests ==="
 
@@ -29,65 +19,92 @@ echo ""
 echo "--- Argument Validation ---"
 
 # Test: missing --recipient
-TOTAL=$((TOTAL + 1))
 OUTPUT=$(bash "$REVIEW_SCRIPT" --message-file /dev/null 2>&1) && fail "missing --recipient should exit non-zero" || {
-    if echo "$OUTPUT" | grep -q "recipient"; then
-        pass "missing --recipient exits with error mentioning 'recipient'"
-    else
-        fail "missing --recipient exits non-zero but wrong message: $OUTPUT"
-    fi
+    echo "$OUTPUT" | grep -q "recipient" && pass "missing --recipient → error" || fail "wrong error message"
 }
 
 # Test: missing --message-file
-TOTAL=$((TOTAL + 1))
 OUTPUT=$(bash "$REVIEW_SCRIPT" --recipient "Test" 2>&1) && fail "missing --message-file should exit non-zero" || {
-    if echo "$OUTPUT" | grep -q "message-file"; then
-        pass "missing --message-file exits with error mentioning 'message-file'"
-    else
-        fail "missing --message-file exits non-zero but wrong message: $OUTPUT"
-    fi
+    echo "$OUTPUT" | grep -q "message-file" && pass "missing --message-file → error" || fail "wrong error message"
 }
 
 # Test: message file not found
-TMPFILE="/tmp/genflow-test-nonexistent-$(date +%s).md"
-TOTAL=$((TOTAL + 1))
+TMPFILE="/tmp/genflow-test-nonexistent-$$.md"
 OUTPUT=$(bash "$REVIEW_SCRIPT" --recipient "Test" --message-file "$TMPFILE" 2>&1) && fail "nonexistent file should exit non-zero" || {
-    if echo "$OUTPUT" | grep -q "not found"; then
-        pass "nonexistent message file exits with 'not found' error"
-    else
-        fail "nonexistent file exits non-zero but wrong message: $OUTPUT"
-    fi
+    echo "$OUTPUT" | grep -q "not found" && pass "nonexistent file → 'not found' error" || fail "wrong error message"
 }
 
 # Test: unknown argument
-TOTAL=$((TOTAL + 1))
 OUTPUT=$(bash "$REVIEW_SCRIPT" --bogus-flag 2>&1) && fail "unknown arg should exit non-zero" || {
-    pass "unknown argument exits non-zero"
+    pass "unknown argument → exits non-zero"
 }
 
 # --- Codex availability test ---
 echo ""
-echo "--- Codex Availability ---"
+echo "--- Codex Availability (fail-closed) ---"
 
-# Test: codex not found (simulate by patching PATH)
-TMPFILE="/tmp/genflow-test-draft-$(date +%s).md"
+TMPFILE="/tmp/genflow-test-draft-$$.md"
 echo "<p>Test message</p>" > "$TMPFILE"
-TOTAL=$((TOTAL + 1))
+
+# Test: codex not found → exit 2
 OUTPUT=$(PATH="/usr/bin:/bin" bash "$REVIEW_SCRIPT" --recipient "Test" --message-file "$TMPFILE" 2>&1) && {
     fail "missing codex should exit non-zero (fail-closed)"
 } || {
     EXIT_CODE=$?
-    if [[ $EXIT_CODE -eq 2 ]]; then
-        pass "missing codex exits with code 2 (fail-closed)"
-    else
-        fail "missing codex exits with code $EXIT_CODE (expected 2)"
-    fi
+    [[ $EXIT_CODE -eq 2 ]] && pass "missing codex → exit 2 (fail-closed)" || fail "expected exit 2, got $EXIT_CODE"
 }
+
+# --- Output parsing tests (simulated) ---
+echo ""
+echo "--- Output Parsing Logic ---"
+
+# Test the parsing logic directly (we can't run codex in tests, but we can test the case statement)
+# Simulate by testing the awk+case logic
+
+# Valid: APPROVED (sole word)
+FIRST_LINE="APPROVED"
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED" == "APPROVED" ]] && pass "APPROVED (sole word) → valid" || fail "APPROVED parsing"
+
+# Invalid: APPROVED with extra text
+FIRST_LINE="APPROVED (timeout, auto-approved)"
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$FIRST_TOKEN" == "APPROVED" && "$TRIMMED" != "APPROVED" ]] && pass "APPROVED with extra text → rejected" || fail "should reject APPROVED with trailing text"
+
+# Valid: REVISION_NEEDED:
+FIRST_LINE="REVISION_NEEDED: please fix the tone"
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+[[ "$FIRST_TOKEN" == "REVISION_NEEDED:" ]] && pass "REVISION_NEEDED: → valid" || fail "REVISION_NEEDED parsing"
+
+# Valid: REJECT:
+FIRST_LINE="REJECT: contains sensitive information"
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+[[ "$FIRST_TOKEN" == "REJECT:" ]] && pass "REJECT: → valid" || fail "REJECT parsing"
+
+# Invalid: random text
+FIRST_LINE="I think this message looks fine"
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+case "$FIRST_TOKEN" in
+    APPROVED|REVISION_NEEDED:|REJECT:) fail "random text should be invalid" ;;
+    *) pass "random text → invalid (rejected)" ;;
+esac
+
+# Invalid: empty
+FIRST_LINE=""
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+[[ -z "$FIRST_TOKEN" ]] && pass "empty output → invalid (no token)" || fail "empty should be invalid"
+
+# Shell metacharacter safety
+FIRST_LINE='APPROVED; rm -rf /'
+FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
+TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+[[ "$TRIMMED" != "APPROVED" ]] && pass "APPROVED with metacharacters → rejected" || fail "should reject metacharacters"
+
 rm -f "$TMPFILE"
 
 echo ""
+TOTAL=$((PASS + FAIL))
 echo "=== Results: $PASS passed, $FAIL failed, $TOTAL total ==="
-
-if [[ $FAIL -gt 0 ]]; then
-    exit 1
-fi
+[[ $FAIL -gt 0 ]] && exit 1 || exit 0

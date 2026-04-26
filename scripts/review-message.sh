@@ -17,7 +17,8 @@
 #   3  — codex execution failed or timed out (fail-closed)
 #   4  — codex returned empty or unparseable output (fail-closed)
 #
-# SECURITY: Draft content is passed via stdin to codex, not via shell interpolation.
+# SECURITY: Draft content is read from file and embedded in the prompt string.
+# The file path is validated before use. Content is not passed through shell expansion.
 
 set -euo pipefail
 
@@ -107,14 +108,30 @@ if command -v timeout &>/dev/null; then
         exit 3
     }
 else
-    # No timeout command available — run without timeout guard
-    RESULT=$(codex exec \
+    # No GNU timeout — use background process + wait as portable fallback
+    codex exec \
         --model "${CODEX_MODEL}:${CODEX_EFFORT}" \
         --quiet \
-        "$REVIEW_PROMPT" 2>/dev/null) || {
+        "$REVIEW_PROMPT" 2>/dev/null > /tmp/genflow-review-$$.out &
+    CODEX_PID=$!
+    SECONDS=0
+    while kill -0 "$CODEX_PID" 2>/dev/null; do
+        if [[ $SECONDS -ge $CODEX_TIMEOUT ]]; then
+            kill "$CODEX_PID" 2>/dev/null || true
+            wait "$CODEX_PID" 2>/dev/null || true
+            rm -f /tmp/genflow-review-$$.out
+            echo "Error: Codex review timed out after ${CODEX_TIMEOUT}s (portable). Review gate is fail-closed." >&2
+            exit 3
+        fi
+        sleep 1
+    done
+    wait "$CODEX_PID" || {
+        rm -f /tmp/genflow-review-$$.out
         echo "Error: Codex review failed (exit code $?). Review gate is fail-closed." >&2
         exit 3
     }
+    RESULT=$(cat /tmp/genflow-review-$$.out)
+    rm -f /tmp/genflow-review-$$.out
 fi
 
 # Validate output is non-empty
@@ -123,13 +140,21 @@ if [[ -z "$RESULT" ]]; then
     exit 4
 fi
 
-# Strict first-token parsing
+# Strict first-token AND full-line parsing for APPROVED
 FIRST_LINE=$(echo "$RESULT" | head -1)
 FIRST_TOKEN=$(echo "$FIRST_LINE" | awk '{print $1}')
 
 case "$FIRST_TOKEN" in
-    APPROVED|REVISION_NEEDED:|REJECT:)
-        # Valid output — save and return
+    APPROVED)
+        # APPROVED must be the ONLY word on the line (reject "APPROVED (timeout, auto-approved)" etc.)
+        TRIMMED=$(echo "$FIRST_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        if [[ "$TRIMMED" != "APPROVED" ]]; then
+            echo "Error: APPROVED must be the sole word on the first line, got: '$FIRST_LINE'. Review gate is fail-closed." >&2
+            exit 4
+        fi
+        ;;
+    REVISION_NEEDED:|REJECT:)
+        # Valid — these have trailing content by design
         ;;
     *)
         echo "Error: Codex returned unparseable output (first token: '$FIRST_TOKEN'). Review gate is fail-closed." >&2
